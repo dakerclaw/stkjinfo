@@ -409,7 +409,7 @@ textarea.input { height: auto; min-height: 64px; padding: 8px 10px; resize: vert
 
 .login-panel { display: grid; place-items: center; padding: 32px; background: var(--surface); }
 .login-card { width: 100%; max-width: 356px; }
-.login-logo { display: block; width: 150px; height: auto; margin: 0 0 20px; }
+.login-logo { display: block; width: 300px; max-width: 100%; height: auto; margin: 0 0 22px; }
 .login-card h2 { margin: 0 0 6px; font-size: 22px; font-weight: 680; letter-spacing: -.2px; }
 .login-sub { margin: 0 0 28px; font-size: 13px; color: var(--text-3); }
 .login-label { display: block; font-size: 12.5px; font-weight: 550; color: var(--text-2); margin: 0 0 7px; }
