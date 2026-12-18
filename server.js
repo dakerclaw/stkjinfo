@@ -1184,23 +1184,20 @@ const ASSET_VERSION = assetVersion();
 function injectAssetVersion(html) {
   return String(html)
     .replace(/(href="\/styles\.css)(\?[^"]*)?(")/g, `$1?v=${ASSET_VERSION}$3`)
-    .replace(/(src="\/app\.js)(\?[^"]*)?(")/g, `$1?v=${ASSET_VERSION}$3`);
+    .replace(/(src="\/app\.js)(\?[^"]*)?(")/g, `$1?v=${ASSET_VERSION}$3`)
+    .replace(/__APP_VERSION__/g, ASSET_VERSION);
 }
 
 /** SPA 回退：未知路径统一返回 index.html */
 function serveIndex(req, res) {
   const filePath = INDEX_FILE;
-  fs.stat(filePath, (err, stat) => {
-    if (err || !stat.isFile()) return fail(res, 404, '页面不存在');
-    const cached = staticCache.get(filePath);
-    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-      return sendHtmlEntry(req, res, cached);
-    }
-    fs.readFile(filePath, (e2, html) => {
-      if (e2) return fail(res, 404, '页面不存在');
-      const body = Buffer.from(injectAssetVersion(html.toString('utf8')), 'utf8');
-      sendHtmlEntry(req, res, buildStaticEntry(filePath, body, stat));
-    });
+  // index.html 里的资源版本号依赖 app.js/styles.css 的内容，不随 index.html 本身变化，
+  // 因此不走静态缓存，每次请求都重新读取并注入最新版本号，确保升级后立即生效。
+  fs.readFile(filePath, (e2, html) => {
+    if (e2) return fail(res, 404, '页面不存在');
+    const body = Buffer.from(injectAssetVersion(html.toString('utf8')), 'utf8');
+    const stat = fs.statSync(filePath);
+    sendHtmlEntry(req, res, buildStaticEntry(filePath, body, stat));
   });
 }
 
