@@ -482,7 +482,7 @@ function queryProjects(params, user, { paginate = false } = {}) {
   const cached = cacheGet(dataCaches.projects, cacheKey, metaVersion);
   if (cached) return cached;
 
-  const { clause, args } = buildFilters(params, ['project_no', 'product_code', 'project_type']);
+  const { clause, args } = buildFilters(params, ['project_no', 'product_code', 'project_type'], 'p.');
   // 软删除行不出现；条件无占位符，追加在 clause 之后不影响参数顺序
   const parts = [clause ? clause.replace(/^ WHERE /, '') : '', 'p.deleted_at IS NULL'];
   const allArgs = [...args];
@@ -928,7 +928,10 @@ function performProjectImport(rows, action, actor = null) {
 }
 
 /** 把查询参数转成 WHERE 条件（多选支持逗号分隔） */
-function buildFilters(params, allowed) {
+/** 把查询条件构建为 WHERE 子句。
+ *  prefix：给列名加表前缀（如 'p.'），避免 JOIN 后列名歧义（ambiguous column）。
+ */
+function buildFilters(params, allowed, prefix = '') {
   const where = [];
   const args = [];
   for (const key of allowed) {
@@ -936,7 +939,7 @@ function buildFilters(params, allowed) {
     if (raw === null || raw.trim() === '') continue;
     const values = raw.split(',').map((s) => s.trim()).filter(Boolean);
     if (values.length === 0) continue;
-    where.push(`${key} IN (${values.map(() => '?').join(',')})`);
+    where.push(`${prefix}${key} IN (${values.map(() => '?').join(',')})`);
     args.push(...values);
   }
   return { clause: where.length ? ` WHERE ${where.join(' AND ')}` : '', args };
