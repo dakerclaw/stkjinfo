@@ -1,8 +1,9 @@
 [Unit]
-Description=stkj 数据库每日自动备份（每天 03:00）
+Description=stkj 数据库每日自动备份（每天东八区 03:00）
 
 [Timer]
-OnCalendar=*-*-* 03:00:00
+# 显式指定时区：不随服务器操作系统时区（或夏令时）变化
+OnCalendar=*-*-* 03:00:00 Asia/Shanghai
 Persistent=true
 
 [Install]
