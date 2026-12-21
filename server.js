@@ -3,6 +3,9 @@
  * 项目管理应用 - 后端服务
  * 零依赖：Node.js 内置 http + node:sqlite
  */
+// 全站时间统一按东八区（Asia/Shanghai）处理，不受服务器操作系统时区影响。
+// 必须放在任何 Date 调用之前。SQL 侧同时用 '+8 hours' 代替 'localtime'。
+process.env.TZ = 'Asia/Shanghai';
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -21,11 +24,17 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 
 /* ============================================================ 工具函数 */
 
-const nowStr = () => new Date().toLocaleString('sv-SE').replace('T', ' ');
-/** 本地日期（YYYY-MM-DD）。不能用 toISOString：那是 UTC，东八区 0–8 点会变成前一天 */
+/** 全站统一时区：东八区 */
+const APP_TZ = 'Asia/Shanghai';
+const fmtTZ = (d, withTime) => new Intl.DateTimeFormat('sv-SE', {
+  timeZone: APP_TZ, hourCycle: 'h23',
+  year: 'numeric', month: '2-digit', day: '2-digit',
+  ...(withTime ? { hour: '2-digit', minute: '2-digit', second: '2-digit' } : {}),
+}).format(d);
+const nowStr = () => fmtTZ(new Date(), true);
+/** 东八区日期（YYYY-MM-DD）。不能用 toISOString：那是 UTC，东八区 0–8 点会变成前一天 */
 function localDate(d = new Date()) {
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return fmtTZ(d, false);
 }
 const todayStr = () => localDate();
 const newBatchId = () => `${Date.now().toString(36)}-${crypto.randomBytes(6).toString('hex')}`;
@@ -1009,12 +1018,29 @@ function pickData(body, { requireNo = true } = {}) {
 /** project_no → projects.id（含回收站项目），用于写入时补齐权威外键 */
 const stmtProjectIdByNo = db.prepare('SELECT id FROM projects WHERE project_no = ? LIMIT 1');
 
+/** 各表需要显式填写的文本时间戳列（不依赖表默认值与系统时区） */
+const TIMESTAMP_COLS = {
+  users: ['created_at'],            // users 表没有 updated_at
+  projects: ['created_at', 'updated_at'],
+  project_data: ['created_at', 'updated_at'],
+  audit_logs: ['created_at'],
+};
+
 function insert(table, row, conflictNoop = false) {
   // project_data 的权威关联统一在此补齐：调用方只需给 project_no，
   // 不必（也不应）各自维护 project_id，避免漏写造成外键悬空。
   if (table === 'project_data' && row.project_id == null && row.project_no != null) {
     const p = stmtProjectIdByNo.get(row.project_no);
     if (p) row = { ...row, project_id: p.id };
+  }
+  // 时间戳显式写东八区：老库的表结构里仍是 datetime('now','localtime') 默认值，
+  // 而 SQLite 的 localtime 跟随的是操作系统时区，不能保证是东八区。
+  const tsCols = TIMESTAMP_COLS[table];
+  if (tsCols) {
+    const now = nowStr();
+    const fill = {};
+    for (const c of tsCols) if (row[c] == null) fill[c] = now;
+    if (Object.keys(fill).length) row = { ...row, ...fill };
   }
   const keys = Object.keys(row);
   const sql = `INSERT ${conflictNoop ? 'OR IGNORE ' : ''}INTO ${table} (${keys.join(',')}) VALUES (${keys
@@ -1035,7 +1061,7 @@ function update(table, id, row, { touch = true } = {}) {
 /* ============================================================ 审计日志 */
 
 const stmtAuditInsert = db.prepare(
-  'INSERT INTO audit_logs (user_id, username, action, entity, entity_id, summary, changes) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  "INSERT INTO audit_logs (user_id, username, action, entity, entity_id, summary, changes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
 );
 
 /**
@@ -1048,7 +1074,8 @@ function logAudit(user, action, entity, entityId, summary, changes = null) {
       user && user.id ? user.id : null,
       user && user.username ? user.username : null,
       action, entity, entityId == null ? null : Number(entityId),
-      String(summary || ''), changes ? JSON.stringify(changes) : null
+      String(summary || ''), changes ? JSON.stringify(changes) : null,
+      nowStr() // 显式东八区，不依赖表默认值
     );
   } catch { /* 审计失败不阻塞业务 */ }
 }
@@ -1070,14 +1097,15 @@ function diffRows(cur, next, keys) {
 /** 软删除保留天数：超过后由清理任务物理删除 */
 const SOFT_DELETE_KEEP_DAYS = 30;
 
+// 时间统一用 '+8 hours'（东八区）而非 'localtime'：后者依赖服务器操作系统时区
 const stmtPurgeData = db.prepare(
-  `DELETE FROM project_data WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now','localtime','-${SOFT_DELETE_KEEP_DAYS} days')`
+  `DELETE FROM project_data WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now','+8 hours','-${SOFT_DELETE_KEEP_DAYS} days')`
 );
 const stmtPurgeProjects = db.prepare(
-  `DELETE FROM projects WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now','localtime','-${SOFT_DELETE_KEEP_DAYS} days')`
+  `DELETE FROM projects WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now','+8 hours','-${SOFT_DELETE_KEEP_DAYS} days')`
 );
 const stmtPurgeAudit = db.prepare(
-  'DELETE FROM audit_logs WHERE created_at < datetime(\'now\',\'localtime\',\'-180 days\')'
+  'DELETE FROM audit_logs WHERE created_at < datetime(\'now\',\'+8 hours\',\'-180 days\')'
 );
 
 /** 物理清理：超期软删除的行、180 天前的审计日志、过期会话。启动时跑一次，之后每 6 小时一次 */
@@ -2286,8 +2314,7 @@ function dbStamp(d = new Date()) {
   return d.toISOString().replace(/[T:]/g, '-').slice(0, 19);
 }
 function localStamp(d = new Date()) {
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  return fmtTZ(d, true);
 }
 
 /** 生成一份一致性快照（SQLite 原生 VACUUM INTO）。

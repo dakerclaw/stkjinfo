@@ -5,6 +5,8 @@
  *   node seed.js          首次初始化（已有数据则跳过示例数据）
  *   node seed.js --reset  清空项目/数据后重新灌入示例数据（保留用户）
  */
+// 与 server.js 一致：全站时间统一按东八区处理
+process.env.TZ = 'Asia/Shanghai';
 const crypto = require('node:crypto');
 const { db, FIELDS } = require('./db');
 

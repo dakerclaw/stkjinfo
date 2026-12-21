@@ -95,9 +95,12 @@ function fmtNum(v, digits) {
   return s;
 }
 /** 本地日期（YYYY-MM-DD）；toISOString 是 UTC，东八区 0–8 点会变成前一天 */
+/** 全站统一时区：东八区。与服务器保持一致，不受访问者浏览器时区影响 */
+const APP_TZ = 'Asia/Shanghai';
 function localDate(d = new Date()) {
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: APP_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(d);
 }
 function toast(msg, type = '') {
   const root = el('#toastRoot');
@@ -1875,7 +1878,8 @@ function fmtDateTime(s) {
 }
 /** 软删除后还剩几天可恢复 */
 function daysLeft(deletedAt, keepDays) {
-  const t = new Date(String(deletedAt).replace(' ', 'T')).getTime();
+  // 库里存的是东八区时间且不带时区标记，必须按 +08:00 解析，否则浏览器在其他时区会算错
+  const t = new Date(String(deletedAt).replace(' ', 'T') + '+08:00').getTime();
   if (!Number.isFinite(t)) return keepDays;
   return Math.max(0, Math.ceil((t + keepDays * 86400000 - Date.now()) / 86400000));
 }
@@ -2500,9 +2504,9 @@ document.addEventListener('keydown', (e) => {
 /* ============================================================
    启动
    ============================================================ */
-/** 版权年份自动取当前年，避免跨年后信息过期 */
+/** 版权年份自动取当前年，避免跨年后信息过期（按东八区取年） */
 function fillCopyrightYear() {
-  const y = String(new Date().getFullYear());
+  const y = localDate().slice(0, 4);
   document.querySelectorAll('#copyrightYear, .copyright-year').forEach((n) => {
     n.textContent = y;
   });

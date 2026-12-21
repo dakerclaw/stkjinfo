@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS users (
   status        INTEGER NOT NULL DEFAULT 1,           -- 1启用 0停用
   remark        TEXT,                                 -- 备注
   pwd_changed   INTEGER NOT NULL DEFAULT 1,           -- 0=仍为初始密码（=账号）
-  created_at    TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+  created_at    TEXT    NOT NULL DEFAULT (datetime('now','+8 hours')),
   last_login    TEXT
 );
 
@@ -63,8 +63,8 @@ CREATE TABLE IF NOT EXISTS projects (
   project_type TEXT NOT NULL,                         -- 项目类型
   description TEXT,                                   -- 项目简介
   status      INTEGER NOT NULL DEFAULT 1,             -- 1进行中 0已归档
-  created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
-  updated_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  created_at  TEXT NOT NULL DEFAULT (datetime('now','+8 hours')),
+  updated_at  TEXT NOT NULL DEFAULT (datetime('now','+8 hours'))
 );
 CREATE INDEX IF NOT EXISTS idx_projects_code ON projects(product_code);
 CREATE INDEX IF NOT EXISTS idx_projects_type ON projects(project_type);
@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   entity_id  INTEGER,                                -- 目标行 id（批量操作为空）
   summary    TEXT    NOT NULL,                       -- 人类可读的操作摘要
   changes    TEXT,                                   -- JSON：{字段: {from, to}}，仅编辑类操作记录
-  created_at TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+  created_at TEXT    NOT NULL DEFAULT (datetime('now','+8 hours'))
 );
 CREATE INDEX IF NOT EXISTS idx_audit_time   ON audit_logs(created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_logs(entity, entity_id);
@@ -130,8 +130,8 @@ CREATE TABLE IF NOT EXISTS project_data (
   created_by    TEXT,                                 -- 录入人账号（数据归属）
   created_by_id INTEGER,                              -- 录入人用户 id
   updated_by    TEXT,                                 -- 最后修改人账号
-  created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime')),
-  updated_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  created_at    TEXT NOT NULL DEFAULT (datetime('now','+8 hours')),
+  updated_at    TEXT NOT NULL DEFAULT (datetime('now','+8 hours'))
 );
 CREATE INDEX IF NOT EXISTS idx_data_pno  ON project_data(project_no);
 CREATE INDEX IF NOT EXISTS idx_data_pc   ON project_data(product_code);
