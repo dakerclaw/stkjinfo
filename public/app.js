@@ -121,6 +121,115 @@ function debounce(fn, ms = 260) {
   let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
 }
 
+/* ------------------------------------------------------------ 多选下拉（筛选用） */
+/** 每个多选控件的状态：id -> { options:[{v,t}], selected:Set, onChange } */
+const msState = new Map();
+const msNorm = (o) => (typeof o === 'string' ? { v: o, t: o } : { v: String(o.v), t: o.t == null ? String(o.v) : o.t });
+
+function msOptionsHtml(id) {
+  const st = msState.get(id);
+  if (!st || st.options.length === 0) return '<div class="ms-empty">无可选值</div>';
+  return st.options
+    .map((o) => `<label class="ms-item"><input type="checkbox" value="${esc(o.v)}"${st.selected.has(o.v) ? 'checked' : ''}/><span>${esc(o.t)}</span></label>`)
+    .join('');
+}
+
+function msSummary(id) {
+  const st = msState.get(id);
+  const n = st.selected.size;
+  if (n === 0) return '全部';
+  if (n === 1) {
+    const v = [...st.selected][0];
+    const hit = st.options.find((o) => o.v === v);
+    return hit ? hit.t : v;
+  }
+  return `已选 ${n} 项`;
+}
+
+/** 渲染一个多选筛选控件（点击展开勾选列表） */
+function multiSelectField({ id, label, options, selected, width = 'w-160' }) {
+  msState.set(id, { options: (options || []).map(msNorm), selected: new Set(selected || []), onChange: null });
+  return `<div class="field ${width}"><label>${esc(label)}</label>
+    <div class="ms" id="ms_${id}">
+      <button type="button" class="ms-btn" data-ms-toggle>
+        <span class="ms-sum" data-ms-sum>${esc(msSummary(id))}</span>
+        <svg class="ms-arrow" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <div class="ms-panel">
+        <div class="ms-bar"><a href="javascript:;" data-ms-all>全选</a><a href="javascript:;" data-ms-none>清空</a></div>
+        <div class="ms-list" data-ms-list>${msOptionsHtml(id)}</div>
+      </div>
+    </div></div>`;
+}
+
+/** 当前选中值（数组） */
+function msValues(id) {
+  const st = msState.get(id);
+  return st ? [...st.selected] : [];
+}
+
+function bindMultiSelect(id, onChange) {
+  const root = el('#ms_' + id);
+  if (!root) return;
+  const st = msState.get(id);
+  st.onChange = onChange || null;
+  const sum = root.querySelector('[data-ms-sum]');
+  const emit = () => {
+    sum.textContent = msSummary(id);
+    if (st.onChange) st.onChange(msValues(id));
+  };
+  root.querySelector('[data-ms-toggle]').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const wasOpen = root.classList.contains('open');
+    document.querySelectorAll('.ms.open').forEach((m) => m.classList.remove('open'));
+    if (!wasOpen) root.classList.add('open');
+  });
+  root.querySelector('.ms-panel').addEventListener('click', (e) => e.stopPropagation());
+  root.querySelector('[data-ms-list]').addEventListener('change', (e) => {
+    const cb = e.target.closest('input[type=checkbox]');
+    if (!cb) return;
+    if (cb.checked) st.selected.add(cb.value); else st.selected.delete(cb.value);
+    emit();
+  });
+  root.querySelector('[data-ms-all]').addEventListener('click', () => {
+    st.selected = new Set(st.options.map((o) => o.v));
+    root.querySelectorAll('[data-ms-list] input').forEach((cb) => { cb.checked = true; });
+    emit();
+  });
+  root.querySelector('[data-ms-none]').addEventListener('click', () => {
+    st.selected.clear();
+    root.querySelectorAll('[data-ms-list] input').forEach((cb) => { cb.checked = false; });
+    emit();
+  });
+}
+
+/** 筛选联动后更新某个多选控件的可选项（保留已选值，即使它不在新列表里） */
+function msSetOptions(id, list, keep = []) {
+  const st = msState.get(id);
+  if (!st) return;
+  const vals = (list || []).map(msNorm);
+  for (const v of keep) {
+    if (v && !vals.some((o) => o.v === v)) vals.unshift({ v, t: v });
+  }
+  st.options = vals;
+  const root = el('#ms_' + id);
+  if (root) {
+    root.querySelector('[data-ms-list]').innerHTML = msOptionsHtml(id);
+    root.querySelector('[data-ms-sum]').textContent = msSummary(id);
+  }
+}
+
+/** 把筛选状态拼进查询串：数组用逗号连接（后端 buildFilters 支持多值） */
+function addFiltersToQs(qs, filters) {
+  Object.entries(filters || {}).forEach(([k, v]) => {
+    if (Array.isArray(v)) { if (v.length) qs.set(k, v.join(',')); }
+    else if (v) qs.set(k, v);
+  });
+}
+
+// 点击空白处收起所有多选面板
+document.addEventListener('click', () => document.querySelectorAll('.ms.open').forEach((m) => m.classList.remove('open')));
+
 /* ------------------------------------------------------------ 导航 */
 const VIEWS = {
   dashboard: { title: '总览', sub: '项目库与检测数据概览', render: renderDashboard },
@@ -267,22 +376,11 @@ async function renderProjects() {
   content().innerHTML = `
     <div class="filters">
       <div class="filter-row">
-        <div class="field w-160"><label>项目编号</label>
-          <select class="select" id="fPno"><option value="">全部</option>${(state.meta.options.projectNos || []).map((v) => `<option ${f.project_no === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
-        </div>
-        <div class="field w-160"><label>产品代码</label>
-          <select class="select" id="fPc"><option value="">全部</option>${(state.meta.options.productCodes || []).map((v) => `<option ${f.product_code === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
-        </div>
-        <div class="field w-140"><label>项目类型</label>
-          <select class="select" id="fType"><option value="">全部</option>${(state.meta.options.types || []).map((v) => `<option ${f.project_type === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
-        </div>
-        <div class="field w-120"><label>状态</label>
-          <select class="select" id="fStatus">
-            <option value="">全部</option>
-            <option value="1" ${f.status === '1' ? 'selected' : ''}>进行中</option>
-            <option value="0" ${f.status === '0' ? 'selected' : ''}>已归档</option>
-          </select>
-        </div>
+        ${multiSelectField({ id: 'fPno', label: '项目编号', options: state.meta.options.projectNos || [], selected: f.project_no })}
+        ${multiSelectField({ id: 'fPc', label: '产品代码', options: state.meta.options.productCodes || [], selected: f.product_code })}
+        ${multiSelectField({ id: 'fType', label: '项目类型', options: state.meta.options.types || [], selected: f.project_type, width: 'w-140' })}
+        ${multiSelectField({ id: 'fStatus', label: '状态', width: 'w-120', selected: f.status,
+          options: [{ v: '1', t: '进行中' }, { v: '0', t: '已归档' }] })}
         <div class="field w-220"><label>关键词</label>
           <input class="input" id="fKw" placeholder="搜索编号/代码/简介" value="${esc(f.q || '')}" />
         </div>
@@ -317,7 +415,7 @@ async function renderProjects() {
       loadProjects();
     };
     const run = debounce(applyFilters, 220);
-    ['fPno', 'fPc', 'fType', 'fStatus'].forEach((id) => el('#' + id).addEventListener('change', applyFilters));
+    ['fPno', 'fPc', 'fType', 'fStatus'].forEach((id) => bindMultiSelect(id, applyFilters));
     el('#fKw').addEventListener('input', run);
   };
   bind();
@@ -326,10 +424,10 @@ async function renderProjects() {
 
 function collectProjectFilters() {
   state.projects.filters = {
-    project_no: el('#fPno').value,
-    product_code: el('#fPc').value,
-    project_type: el('#fType').value,
-    status: el('#fStatus').value,
+    project_no: msValues('fPno'),
+    product_code: msValues('fPc'),
+    project_type: msValues('fType'),
+    status: msValues('fStatus'),
     q: el('#fKw').value.trim(),
   };
 }
@@ -342,7 +440,7 @@ function clearProjectFilters() {
 async function loadProjects() {
   const f = state.projects.filters;
   const qs = new URLSearchParams();
-  Object.entries(f).forEach(([k, v]) => { if (v) qs.set(k, v); });
+  addFiltersToQs(qs, f);
   if (state.projects.sort) { qs.set('sort', state.projects.sort); qs.set('dir', state.projects.dir); }
   qs.set('page', state.projects.page);
   qs.set('pageSize', state.projects.pageSize);
@@ -475,7 +573,7 @@ function renderProjectPagination(total, page, pageSize) {
 /** 从项目列表跳到「项目数据」，并按该项目编号筛选 */
 function gotoDataForProject(pno) {
   // 只保留项目编号条件，避免上一次的其它筛选把结果过滤空
-  state.data.filters = { project_no: pno };
+  state.data.filters = { project_no: [pno] };
   state.data.page = 1;
   state.data.selected.clear();
   state.data.onlySelected = false;
@@ -583,7 +681,7 @@ function exportProjects() {
     toast(`已导出选中的 ${state.projects.selected.size} 个项目`, 'ok');
     return;
   }
-  Object.entries(f).forEach(([k, v]) => { if (v) qs.set(k, v); });
+  addFiltersToQs(qs, f);
   // 导出口径与当前列表一致：带上筛选 + 排序
   if (state.projects.sort) { qs.set('sort', state.projects.sort); qs.set('dir', state.projects.dir); }
   downloadFile('/api/projects/export?' + qs.toString());
@@ -700,14 +798,16 @@ async function renderData() {
     cokeTypes: fo.cokeTypes || o.cokeTypes,
   };
   // 从项目列表跳转过来时，目标编号可能不在当前用户可见的下拉选项里，需临时补入
+  const curPno = f.project_no || [];
   const pnoOpts = [...facetOpts.projectNos];
-  if (f.project_no && !pnoOpts.includes(f.project_no)) pnoOpts.unshift(f.project_no);
+  for (const v of curPno) if (v && !pnoOpts.includes(v)) pnoOpts.unshift(v);
+  const pnoText = curPno.join('、');
   actions().innerHTML = '';
 
   content().innerHTML = `
-    ${f.project_no ? `<div class="perm-note" style="background:var(--primary-weak);border-color:#c7d8ff">
+    ${curPno.length ? `<div class="perm-note" style="background:var(--primary-weak);border-color:#c7d8ff">
       <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-      <span>正在查看项目 <b>${esc(f.project_no)}</b> 的数据，
+      <span>正在查看项目 <b>${esc(pnoText)}</b> 的数据，
         <a href="javascript:;" onclick="clearDataFilters()" style="color:var(--primary);font-weight:550">清除筛选</a> 查看全部</span>
     </div>` : ''}
     ${seeAllData() ? '' : `<div class="perm-note">
@@ -716,24 +816,12 @@ async function renderData() {
     </div>`}
     <div class="filters">
       <div class="filter-row">
-        <div class="field w-160"><label>项目编号</label>
-          <select class="select" id="dPno"><option value="">全部</option>${pnoOpts.map((v) => `<option ${f.project_no === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
-        </div>
-        <div class="field w-160"><label>产品代码</label>
-          <select class="select" id="dPc"><option value="">全部</option>${facetOpts.productCodes.map((v) => `<option ${f.product_code === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
-        </div>
-        <div class="field w-160"><label>所属公司</label>
-          <select class="select" id="dBase"><option value="">全部</option>${facetOpts.bases.map((v) => `<option ${f.base === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
-        </div>
-        <div class="field w-140"><label>工序</label>
-          <select class="select" id="dProc"><option value="">全部</option>${facetOpts.processes.map((v) => `<option ${f.process_code === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
-        </div>
-        <div class="field w-140"><label>工单号</label>
-          <select class="select" id="dWo"><option value="">全部</option>${facetOpts.workOrders.map((v) => `<option ${f.work_order === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
-        </div>
-        <div class="field w-140"><label>焦种</label>
-          <select class="select" id="dCoke"><option value="">全部</option>${facetOpts.cokeTypes.map((v) => `<option ${f.coke_type === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
-        </div>
+        ${multiSelectField({ id: 'dPno', label: '项目编号', options: pnoOpts, selected: f.project_no })}
+        ${multiSelectField({ id: 'dPc', label: '产品代码', options: facetOpts.productCodes, selected: f.product_code })}
+        ${multiSelectField({ id: 'dBase', label: '所属公司', options: facetOpts.bases, selected: f.base })}
+        ${multiSelectField({ id: 'dProc', label: '工序', options: facetOpts.processes, selected: f.process_code, width: 'w-140' })}
+        ${multiSelectField({ id: 'dWo', label: '工单号', options: facetOpts.workOrders, selected: f.work_order, width: 'w-140' })}
+        ${multiSelectField({ id: 'dCoke', label: '焦种', options: facetOpts.cokeTypes, selected: f.coke_type, width: 'w-140' })}
         <div class="field w-160"><label>关键词</label>
           <input class="input" id="dKw" placeholder="模糊搜索…" value="${esc(f.q || '')}" />
         </div>
@@ -767,12 +855,12 @@ async function renderData() {
 
   const collect = () => {
     state.data.filters = {
-      project_no: el('#dPno').value,
-      product_code: el('#dPc').value,
-      base: el('#dBase').value,
-      process_code: el('#dProc').value,
-      work_order: el('#dWo').value,
-      coke_type: el('#dCoke').value,
+      project_no: msValues('dPno'),
+      product_code: msValues('dPc'),
+      base: msValues('dBase'),
+      process_code: msValues('dProc'),
+      work_order: msValues('dWo'),
+      coke_type: msValues('dCoke'),
       q: el('#dKw').value.trim(),
       date_from: el('#dFrom').value,
       date_to: el('#dTo').value,
@@ -788,7 +876,8 @@ async function renderData() {
     loadData();
     refreshDataOptions();
   };
-  ['dPno', 'dPc', 'dBase', 'dProc', 'dWo', 'dCoke', 'dFrom', 'dTo'].forEach((id) => el('#' + id).addEventListener('change', reload));
+  ['dPno', 'dPc', 'dBase', 'dProc', 'dWo', 'dCoke'].forEach((id) => bindMultiSelect(id, reload));
+  ['dFrom', 'dTo'].forEach((id) => el('#' + id).addEventListener('change', reload));
   el('#dKw').addEventListener('input', debounce(reload, 240));
   el('#onlySel').addEventListener('change', (e) => { state.data.onlySelected = e.target.checked; loadData(); });
   el('#showEmptyCols').addEventListener('change', (e) => { state.data.showEmptyCols = e.target.checked; loadData(); });
@@ -812,7 +901,7 @@ function clearDataFilters() {
  */
 async function refreshDataOptions() {
   const qs = new URLSearchParams();
-  Object.entries(state.data.filters).forEach(([k, v]) => { if (v) qs.set(k, v); });
+  addFiltersToQs(qs, state.data.filters);
   const seq = (state.data.facetsSeq = (state.data.facetsSeq || 0) + 1);
   let r;
   try {
@@ -825,31 +914,22 @@ async function refreshDataOptions() {
   applyDataOptions();
 }
 
-/** 把联动结果写回六个下拉，保留当前选中值（即使它已不在结果里） */
+/** 把联动结果写回六个多选控件，保留当前选中值（即使它已不在结果里） */
 function applyDataOptions() {
   const fo = state.data.facets;
   if (!fo) return;
   const f = state.data.filters;
-  const fill = (id, list, cur) => {
-    const box = el('#' + id);
-    if (!box) return;
-    const vals = [...(list || [])];
-    if (cur && !vals.includes(cur)) vals.unshift(cur);
-    box.innerHTML = `<option value="">全部</option>`
-      + vals.map((v) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('');
-    box.value = cur || '';
-  };
-  fill('dPno', fo.projectNos, f.project_no);
-  fill('dPc', fo.productCodes, f.product_code);
-  fill('dBase', fo.bases, f.base);
-  fill('dProc', fo.processes, f.process_code);
-  fill('dWo', fo.workOrders, f.work_order);
-  fill('dCoke', fo.cokeTypes, f.coke_type);
+  msSetOptions('dPno', fo.projectNos, f.project_no || []);
+  msSetOptions('dPc', fo.productCodes, f.product_code || []);
+  msSetOptions('dBase', fo.bases, f.base || []);
+  msSetOptions('dProc', fo.processes, f.process_code || []);
+  msSetOptions('dWo', fo.workOrders, f.work_order || []);
+  msSetOptions('dCoke', fo.cokeTypes, f.coke_type || []);
 }
 
 async function loadData() {
   const qs = new URLSearchParams();
-  Object.entries(state.data.filters).forEach(([k, v]) => { if (v) qs.set(k, v); });
+  addFiltersToQs(qs, state.data.filters);
   qs.set('page', state.data.page);
   qs.set('pageSize', state.data.pageSize);
   if (state.data.sort) { qs.set('sort', state.data.sort); qs.set('dir', state.data.dir); }
@@ -1404,7 +1484,7 @@ async function exportData() {
     return;
   }
 
-  Object.entries(state.data.filters).forEach(([k, v]) => { if (v) qs.set(k, v); });
+  addFiltersToQs(qs, state.data.filters);
 
   // 先取总数用于提示，实际文件由服务端按同样条件生成
   qs.set('pageSize', 10);

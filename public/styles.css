@@ -197,6 +197,37 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .w-160 { width: 160px; } .w-140 { width: 140px; } .w-120 { width: 120px; } .w-220 { width: 220px; }
 .filter-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 
+/* 多选筛选下拉 */
+.ms { position: relative; }
+.ms-btn {
+  width: 100%; height: 34px; padding: 0 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  border: 1px solid var(--border-strong); border-radius: 7px;
+  background: var(--surface); color: var(--text);
+  font-size: 13px; font-family: inherit; cursor: pointer; text-align: left;
+  transition: border-color .15s, box-shadow .15s;
+}
+.ms-btn:hover { border-color: #b9c5d8; }
+.ms.open .ms-btn { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, .12); }
+.ms-sum { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-arrow { width: 14px; height: 14px; flex: 0 0 auto; stroke: #5a6b82; stroke-width: 2; fill: none; stroke-linecap: round; transition: transform .15s; }
+.ms.open .ms-arrow { transform: rotate(180deg); }
+.ms-panel {
+  display: none; position: absolute; z-index: 60; top: calc(100% + 4px); left: 0;
+  min-width: 100%; max-width: 320px; padding: 8px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+}
+.ms.open .ms-panel { display: block; }
+.ms-bar { display: flex; gap: 14px; padding: 2px 6px 7px; font-size: 12px; }
+.ms-bar a { color: var(--primary); text-decoration: none; }
+.ms-bar a:hover { text-decoration: underline; }
+.ms-list { max-height: 240px; overflow: auto; }
+.ms-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; font-size: 13px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
+.ms-item:hover { background: var(--surface-2); }
+.ms-item input { accent-color: var(--primary); margin: 0; }
+.ms-empty { padding: 8px; font-size: 12px; color: var(--text-3); }
+
 /* 操作工具栏（项目列表等页面，位于筛选块下方） */
 .toolbar {
   background: var(--surface); border: 1px solid var(--border);
